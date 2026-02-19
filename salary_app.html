@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee Salary Calculator</title>
+
+<style>
+  :root{
+    --bg:#f5f7fb; --card:#fff; --muted:#6b7280;
+    --accent:#2563eb; --danger:#ef4444;
+  }
+  body{ margin:0; font-family:Inter,Arial; background:var(--bg); }
+  .container{ max-width:1100px; margin:30px auto; padding:20px; }
+  header{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+  h1{ margin:0; font-size:20px; }
+  .card{ background:#fff; padding:12px; border-radius:10px;
+         box-shadow:0 4px 14px rgba(0,0,0,0.06); }
+  .row{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  table{ width:100%; border-collapse:collapse; margin-top:14px; }
+  th, td{ padding:8px 10px; border-bottom:1px solid #eee; text-align:center; }
+  input{ padding:6px 8px; border-radius:6px; border:1px solid #ddd; width:90px; }
+  input[type="text"]{ width:150px; }
+  button{ padding:8px 12px; border-radius:6px; border:none;
+          background:var(--accent); color:white; cursor:pointer; }
+  button.ghost{ background:transparent; color:var(--accent);
+                border:1px solid rgba(37,99,235,0.3); }
+  button.danger{ background:var(--danger); }
+  .num{text-align:right;}
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <div>
+    <h1>Employee Salary Calculator</h1>
+    <small style="color:var(--muted)">LocalStorage version</small>
+  </div>
+
+  <div class="row card">
+    <label>Month</label>
+    <select id="month"></select>
+    <label>Year</label>
+    <input id="year" type="number" style="width:80px">
+    <button id="setMonth" class="ghost">Apply</button>
+  </div>
+
+  <div class="row card">
+    <input id="newName" type="text" placeholder="Employee name">
+    <input id="newSalary" type="number" placeholder="Salary">
+    <button id="add">Add</button>
+  </div>
+
+  <div class="row card">
+    <button id="exportJson">Export JSON</button>
+    <button id="clearAll" class="danger">Clear All</button>
+  </div>
+</header>
+
+<div id="monthInfo" class="card" style="margin-top:12px;"></div>
+
+<div class="card" style="margin-top:12px; overflow:auto;">
+<table id="table">
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Salary</th>
+      <th>Days Off Taken</th>
+      <th>Extra Days (0–4)</th>
+      <th>Half-days</th>
+      <th>Cut</th>
+      <th>Extra</th>
+      <th>Half</th>
+      <th>Total</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+</div>
+
+</div>
+
+<script>
+const uid = ()=>"id-"+Math.random().toString(36).slice(2,9);
+const fmt2 = n => Number(n).toFixed(2);
+const daysInMonth = (m,y)=> new Date(y,m+1,0).getDate();
+const escapeHtml = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+
+let employees = JSON.parse(localStorage.getItem("employees")||"[]");
+let curMonth = null;
+let curYear = null;
+
+const tbody   = document.getElementById("tbody");
+const monthEl = document.getElementById("month");
+const yearEl  = document.getElementById("year");
+const monthInfo = document.getElementById("monthInfo");
+
+const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+months.forEach((m,i)=>{
+  let o=document.createElement("option"); o.value=i; o.textContent=m;
+  monthEl.appendChild(o);
+});
+
+function renderMonthInfo(){
+  if(curMonth===null){ monthInfo.textContent="Select month & year."; return; }
+  monthInfo.textContent = `${months[curMonth]} ${curYear} — Days: ${daysInMonth(curMonth,curYear)}`;
+}
+
+function calc(emp){
+  const d = daysInMonth(curMonth,curYear);
+  const sal = Number(emp.salary);
+  const a = emp.attendance;
+
+  const per = sal/d;
+
+  const daysOff = Math.max(0, Math.min(d, a.daysOffTaken)); // allow up to full month
+  const extra   = Math.max(0, Math.min(4, a.extraWorked));
+  const half    = Math.max(0, a.halfDays);
+
+  const pay_cut  = per * daysOff;
+  const pay_xtra = per * extra;
+  const pay_half = (per/2) * half;
+  const total = sal - pay_cut + pay_xtra + pay_half;
+
+  return {pay_cut,pay_xtra,pay_half,total};
+}
+
+function renderTable(){
+  tbody.innerHTML="";
+
+  if(employees.length===0){
+    tbody.innerHTML = `<tr><td colspan="10" style="color:#888">No employees</td></tr>`;
+    return;
+  }
+
+  employees.forEach(emp=>{
+    const c = calc(emp);
+
+    const tr = document.createElement("tr");
+
+    tr.innerHTML = `
+      <td><b>${escapeHtml(emp.name)}</b><br><small>${emp.id}</small></td>
+      <td class="num">${fmt2(emp.salary)}</td>
+      <td><input type="number" min="0" max="${daysInMonth(curMonth,curYear)}" id="off-${emp.id}" value="${emp.attendance.daysOffTaken}"></td>
+      <td><input type="number" min="0" max="4" id="ex-${emp.id}"  value="${emp.attendance.extraWorked}"></td>
+      <td><input type="number" min="0" id="half-${emp.id}" value="${emp.attendance.halfDays}"></td>
+      <td class="num">${fmt2(c.pay_cut)}</td>
+      <td class="num">${fmt2(c.pay_xtra)}</td>
+      <td class="num">${fmt2(c.pay_half)}</td>
+      <td class="num"><b>${fmt2(c.total)}</b></td>
+      <td>
+        <button class="ghost" onclick="editEmp('${emp.id}')">Edit</button>
+        <button class="danger" onclick="delEmp('${emp.id}')">X</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+
+    document.getElementById(`off-${emp.id}`).onchange = e=>{
+      let v = Number(e.target.value);
+      emp.attendance.daysOffTaken = Math.max(0, Math.min(daysInMonth(curMonth,curYear),v));
+      save(); renderTable();
+    };
+    document.getElementById(`ex-${emp.id}`).onchange = e=>{
+      let v = Number(e.target.value);
+      emp.attendance.extraWorked = Math.max(0, Math.min(4,v));
+      save(); renderTable();
+    };
+    document.getElementById(`half-${emp.id}`).onchange = e=>{
+      emp.attendance.halfDays = Math.max(0, Number(e.target.value));
+      save(); renderTable();
+    };
+  });
+}
+
+function save(){
+  localStorage.setItem("employees",JSON.stringify(employees));
+}
+
+document.getElementById("add").onclick=()=>{
+  const name = document.getElementById("newName").value.trim();
+  const sal  = Number(document.getElementById("newSalary").value);
+
+  if(!name) return alert("Enter name");
+  if(!(sal>0)) return alert("Enter valid salary");
+
+  employees.push({
+    id:uid(), name, salary:sal,
+    attendance:{daysOffTaken:0, extraWorked:0, halfDays:0}
+  });
+
+  save();
+  renderTable();
+};
+
+function delEmp(id){
+  if(!confirm("Delete employee?")) return;
+  employees = employees.filter(e=>e.id!==id);
+  save(); renderTable();
+}
+
+function editEmp(id){
+  const emp = employees.find(e=>e.id===id);
+  if(!emp) return;
+
+  let n = prompt("Update name:", emp.name);
+  if(n && n.trim()) emp.name = n.trim();
+
+  let s = prompt("Update salary:", emp.salary);
+  if(s && Number(s)>0) emp.salary = Number(s);
+
+  save();
+  renderTable();
+}
+
+document.getElementById("setMonth").onclick=()=>{
+  curMonth = Number(monthEl.value);
+  curYear  = Number(yearEl.value);
+  renderMonthInfo();
+  renderTable();
+};
+
+document.getElementById("exportJson").onclick=()=>{
+  const data = {
+    month: months[curMonth],
+    year: curYear,
+    employees
+  };
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href=url; a.download="employees.json"; a.click();
+};
+
+document.getElementById("clearAll").onclick=()=>{
+  if(!confirm("Clear ALL data?")) return;
+  employees=[]; save(); renderTable();
+};
+
+(function(){
+  let d=new Date();
+  monthEl.value=d.getMonth();
+  yearEl.value=d.getFullYear();
+  curMonth=d.getMonth();
+  curYear=d.getFullYear();
+  renderMonthInfo();
+  renderTable();
+})();
+</script>
+</body>
+</html>
